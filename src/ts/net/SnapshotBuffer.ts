@@ -94,7 +94,14 @@ export class SnapshotBuffer
 	public push(senderTime: number, position: THREE.Vector3, quaternion: THREE.Quaternion, velocity: THREE.Vector3 | null, data: any = null, arrival: number = now()): void
 	{
 		const t = typeof senderTime === 'number' && isFinite(senderTime) && senderTime > 0 ? senderTime : arrival;
-		const last = this.latest;
+		let last = this.latest;
+		// The sender's clock jumped back: start over instead of rejecting every packet.
+		if (last !== null && last.t - t > 5000)
+		{
+			this.clear();
+			this.offsetSamples.length = 0;
+			last = null;
+		}
 		if (last !== null && t <= last.t) return;	// duplicate or out of order
 
 		// Clock offset: sliding minimum of (arrival - send time).

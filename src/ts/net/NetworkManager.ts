@@ -77,7 +77,9 @@ const SEND_HZ = 20;
 /** Entities that haven't changed still send this often so others know they're alive. */
 const HEARTBEAT_MS = 1000;
 /** Remote entities that go quiet this long are faded out (their owner's tab crashed or lost connection). */
-const STALE_SECONDS = 12;
+// Background tabs can be throttled to one timer tick a minute. Players who really
+// disconnect are removed by onDisconnect, so only hide after a long silence.
+const STALE_SECONDS = 90;
 
 /**
  * Did anything change enough to be worth a packet? Numbers compare against a
@@ -1016,7 +1018,19 @@ export class NetworkManager
 	private removeRemoteVehicle(key: string): void
 	{
 		const object = this.remoteVehicles[key];
-		if (object !== undefined) { this.world.graphicsWorld.remove(object); delete this.remoteVehicles[key]; }
+		if (object !== undefined)
+		{
+			// Seated players are children of the car: move them out first, or they vanish with it.
+			for (const uid in this.remotePlayers)
+			{
+				const remote = this.remotePlayers[uid];
+				if (remote.object.parent !== object) continue;
+				const position = remote.latestPosition() || remote.object.getWorldPosition(new THREE.Vector3());
+				remote.detachFromVehicle(this.world.graphicsWorld, position, object.rotation.y);
+			}
+			this.world.graphicsWorld.remove(object);
+			delete this.remoteVehicles[key];
+		}
 		const body = this.remoteVehicleBodies[key];
 		if (body !== undefined) { this.world.physicsWorld.remove(body); delete this.remoteVehicleBodies[key]; }
 		delete this.remoteVehicleMeta[key];
@@ -1994,6 +2008,8 @@ class RemotePlayer
 				{
 					child.castShadow = true;
 					child.receiveShadow = true;
+					// Animated bounds are unreliable and can get a visible player culled.
+					child.frustumCulled = false;
 				}
 			});
 			applyPlayerTexture(scene);
